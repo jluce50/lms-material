@@ -687,6 +687,15 @@ function browseHandleListResponse(view, item, command, resp, prevPage, appendIte
             view.currentActions.push({action:TRACK_SORTS_ACTION, weight:50});
         }
         view.currentActions.sort(function(a, b) { return a.weight!=b.weight ? a.weight<b.weight ? -1 : 1 : titleSort(a, b) });
+        if (listingTracks && /^[0-9]+$/.test(album_id)) {
+            const albumActions = view.currentActions;
+            lmsCommand(view.playerId(), ["albumversions", album_id]).then(({data}) => {
+                const versions = data.result && data.result.versions;
+                if (view.currentActions === albumActions && Array.isArray(versions) && versions.length > 1) {
+                    albumActions.push({action:ALBUM_VERSIONS_ACTION, weight:51, versions});
+                }
+            }).catch(() => {}); // The standard server does not expose this command.
+        }
         view.itemCustomActions = resp.itemCustomActions;
         if (item.id.startsWith(SEARCH_ID)) {
             if (view.items.length>0 && view.items[0].id.startsWith("track_id:")) {
@@ -2152,6 +2161,27 @@ function browseHeaderAction(view, act, event, ignoreOpenMenus) {
         view.changeLayout(false);
     } else if (USE_GRID_ACTION==act || USE_ALT_GRID_ACTION==act) {
         view.changeLayout(true);
+    } else if (ALBUM_VERSIONS_ACTION==act) {
+        const action = view.currentActions.find(entry => entry.action === act);
+        if (!action) {
+            return;
+        }
+        const currentAlbumId = originalId(item.id).split(":")[1];
+        const versions = action.versions.map(version => {
+            const source = Number(version.is_local) ? i18n("Local")
+                : version.source === "tidal" ? "TIDAL"
+                : version.source || i18n("Streaming");
+            return {version, title:source + " · " + version.title + (version.year ? " (" + version.year + ")" : ""),
+                    selected:String(version.id) === currentAlbumId};
+        });
+        choose(ACTIONS[act].title, versions).then(selection => {
+            if (selection && !selection.selected && view.current === item) {
+                const albumId = "album_id:" + selection.version.id;
+                // The alternate may be hidden by the active virtual library.
+                view.fetchItems({command:["tracks"], params:[albumId, "library_id:-1", trackTags(true), SORT_KEY+"tracknum"]},
+                    {cancache:false, id:albumId, title:selection.version.title, stdItem:STD_ITEM_ALBUM});
+            }
+        });
     } else if (ALBUM_SORTS_ACTION==act || TRACK_SORTS_ACTION==act) {
         var currentSort=ALBUM_SORTS_ACTION==act ? getAlbumSort(view.command, view.inGenre, undefined!=item ? item : undefined) : getTrackSort(item.stdItem);
         var menuItems=[];
