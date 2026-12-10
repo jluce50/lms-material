@@ -93,6 +93,7 @@ const PQ_REMOVE_ARTIST_ACTION = 72;
 
 const USE_ALT_GRID_ACTION     = 73;
 const ALBUM_VERSIONS_ACTION  = 74;
+const MATCH_RELEASE_ACTION   = 75;
 
 const HIDE_FOR_PARTY = new Set([
     DIVIDER, PLAY_ACTION, PLAY_ALBUM_ACTION, PLAY_ALL_ACTION, INSERT_ACTION, MORE_ACTION, MORE_LIB_ACTION, RENAME_ACTION, REMOVE_ACTION,
@@ -186,7 +187,8 @@ var ACTIONS=[
     {cmd:"pq-rmt",       icon:"music_note"},
     {cmd:"pq-rmar",      svg:"artist"},
     {cmd:"use-sl",       svg:"grid-plus"},
-    {cmd:"album-versions", icon:"album"}
+    {cmd:"album-versions", icon:"album"},
+    {cmd:"match-release", icon:"merge_type"}
 ];
 
 var PMGR_EDIT_GROUP_ACTION       = {cmd:"edit",     icon:"edit"};
@@ -233,6 +235,7 @@ function updateActionStrings() {
     ACTIONS[USE_GRID_ACTION].title=ACTIONS[USE_LIST_ACTION].title=ACTIONS[USE_ALT_GRID_ACTION].title=i18n("Toggle view");
     ACTIONS[ALBUM_SORTS_ACTION].title=ACTIONS[TRACK_SORTS_ACTION].title=i18n("Sort by");
     ACTIONS[ALBUM_VERSIONS_ACTION].title=i18n("Versions");
+    ACTIONS[MATCH_RELEASE_ACTION].title=i18n("Match to another release…");
     ACTIONS[ADD_FAV_FOLDER_ACTION].title=i18n("Create folder");
     ACTIONS[ADD_FAV_FOLDER_ACTION].skey=LMS_CREATE_FAV_FOLDER_KEYBOARD;
     ACTIONS[MOVE_FAV_TO_PARENT_ACTION].title=i18n("Move to parent folder");

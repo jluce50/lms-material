@@ -691,6 +691,10 @@ function browseHandleListResponse(view, item, command, resp, prevPage, appendIte
             const albumActions = view.currentActions;
             lmsCommand(view.playerId(), ["albumversions", album_id]).then(({data}) => {
                 const versions = data.result && data.result.versions;
+                if (view.currentActions === albumActions && data.result && data.result.manual_matching &&
+                    data.result.is_local != null) {
+                    albumActions.push({action:MATCH_RELEASE_ACTION, weight:52});
+                }
                 if (view.currentActions === albumActions && Array.isArray(versions) && versions.length > 1) {
                     albumActions.push({action:ALBUM_VERSIONS_ACTION, weight:51, versions});
                 }
@@ -1458,7 +1462,7 @@ function browseAddCategories(view, item, isGenre) {
 }
 
 function browseItemAction(view, act, origItem, index, event, slimBrowseBaseActions) {
-    if (act === ALBUM_VERSIONS_ACTION) {
+    if (act === ALBUM_VERSIONS_ACTION || act === MATCH_RELEASE_ACTION) {
         view.menu.show = false;
         browseHeaderAction(view, act, event, true);
         return;
@@ -2157,6 +2161,64 @@ function browseItemMenu(view, item, index, event) {
     }
 }
 
+async function browseMatchAlbums(view, first, second) {
+    try {
+        const idFor = album => originalId(album.id).split(":")[1];
+        const albums = [first, second];
+        const states = await Promise.all(albums.map(async album => {
+            const {data} = await lmsCommand(view.playerId(), ["albumversions", idFor(album)]);
+            if (!data.result || !data.result.manual_matching || data.result.is_local == null) {
+                throw new Error(i18n("Manual matching is unavailable for this album."));
+            }
+            return Number(data.result.is_local);
+        }));
+        if (states[0] === states[1]) {
+            bus.$emit('showError', undefined, i18n("Select one local album and one streaming album."));
+            return;
+        }
+        const [local, online] = states[0] ? albums : albums.reverse();
+        const approved = await confirm(i18n("Group “%1” (local, primary) and “%2” (streaming) as versions?",
+            replaceHtmlBrackets(stripLinkTags(local.title)), replaceHtmlBrackets(stripLinkTags(online.title))), i18n("Group as versions"));
+        if (approved) {
+            await browseSaveMatch(view, ["albumversions", "match", idFor(local), idFor(online)]);
+        }
+    } catch (error) {
+        bus.$emit('showError', error, i18n("Could not match the releases."));
+    }
+}
+
+async function browseSaveMatch(view, command) {
+    const {data} = await lmsCommand(view.playerId(), command);
+    if (!data.result || !data.result.changed) {
+        throw new Error(i18n("The server could not save the match. If a scan is running, try again when it finishes."));
+    }
+    view.clearSelection();
+    view.refreshList(false);
+}
+
+async function browseFindMatch(view, item) {
+    try {
+        const input = await promptForText(i18n("Match to another release…"), i18n("Enter an album title"), "", i18n("Search"));
+        if (!input.ok || !input.value || view.current !== item) return;
+        const currentId = originalId(item.id).split(":")[1];
+        const {data} = await lmsList(view.playerId(), ["albums"], ["search:" + input.value, "library_id:-1", "tags:lay"], 0, 50, false);
+        if (view.current !== item) return;
+        const candidates = ((data.result && data.result.albums_loop) || []).filter(album => String(album.id) !== currentId);
+        if (!candidates.length) {
+            bus.$emit('showMessage', i18n("No other releases found."));
+            return;
+        }
+        const choice = await choose(i18n("Select the other release"), candidates.map(album => ({
+            album, title: [album.album, album.artist, album.year].filter(Boolean).join(" · ")
+        })));
+        if (choice && view.current === item) {
+            await browseMatchAlbums(view, item, {id:"album_id:" + choice.album.id, title:choice.album.album});
+        }
+    } catch (error) {
+        bus.$emit('showError', error, i18n("Could not search for releases."));
+    }
+}
+
 function browseHeaderAction(view, act, event, ignoreOpenMenus) {
     if (view.$store.state.visibleMenus.size>0 && !ignoreOpenMenus) {
         return;
@@ -2166,6 +2228,8 @@ function browseHeaderAction(view, act, event, ignoreOpenMenus) {
         view.changeLayout(false);
     } else if (USE_GRID_ACTION==act || USE_ALT_GRID_ACTION==act) {
         view.changeLayout(true);
+    } else if (MATCH_RELEASE_ACTION==act) {
+        browseFindMatch(view, item);
     } else if (ALBUM_VERSIONS_ACTION==act) {
         const action = view.currentActions.find(entry => entry.action === act);
         if (!action) {
@@ -2179,14 +2243,21 @@ function browseHeaderAction(view, act, event, ignoreOpenMenus) {
             return {version, title:source + " · " + version.title + (version.year ? " (" + version.year + ")" : ""),
                     selected:String(version.id) === currentAlbumId};
         });
-        choose(ACTIONS[act].title, versions).then(selection => {
-            if (selection && !selection.selected && view.current === item) {
+        for (const version of action.versions.filter(version => Number(version.manual))) {
+            versions.push({unmatch:version.id, title:i18n("Undo manual match for %1", version.title)});
+        }
+        choose(ACTIONS[act].title, versions).then(async selection => {
+            if (selection && selection.unmatch && view.current === item) {
+                if (await confirm(i18n("Undo this manual match?"), i18n("Unmatch"))) {
+                    await browseSaveMatch(view, ["albumversions", "unmatch", String(selection.unmatch)]);
+                }
+            } else if (selection && !selection.selected && view.current === item) {
                 const albumId = "album_id:" + selection.version.id;
                 // The alternate may be hidden by the active virtual library.
                 view.fetchItems({command:["tracks"], params:[albumId, "library_id:-1", trackTags(true), SORT_KEY+"tracknum"]},
                     {cancache:false, id:albumId, title:selection.version.title, stdItem:STD_ITEM_ALBUM});
             }
-        });
+        }).catch(error => bus.$emit('showError', error, i18n("Could not update album versions.")));
     } else if (ALBUM_SORTS_ACTION==act || TRACK_SORTS_ACTION==act) {
         var currentSort=ALBUM_SORTS_ACTION==act ? getAlbumSort(view.command, view.inGenre, undefined!=item ? item : undefined) : getTrackSort(item.stdItem);
         var menuItems=[];

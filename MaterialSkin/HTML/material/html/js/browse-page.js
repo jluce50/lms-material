@@ -56,6 +56,7 @@ var lmsBrowse = Vue.component("lms-browse", {
    <v-btn v-else-if="current && current.section==SECTION_PLAYLISTS" :title="trans.deletesel" flat icon class="toolbar-button" @click="deleteSelectedItems(DELETE_ACTION, $event)"><v-icon>delete</v-icon></v-btn>
    <v-btn v-else-if="current && current.section==SECTION_FAVORITES" :title="trans.removeall" flat icon class="toolbar-button" @click="deleteSelectedItems(REMOVE_FROM_FAV_ACTION, $event)"><v-icon>delete_outline</v-icon></v-btn>
    <v-btn v-if="items[0].stdItem==STD_ITEM_TRACK || items[0].stdItem==STD_ITEM_ALBUM_TRACK || items[0].saveableTrack || (items[0].header && items.length>1 && items[1].stdItem==STD_ITEM_ALBUM_TRACK)" :title="ACTIONS[ADD_TO_PLAYLIST_ACTION].title" flat icon class="toolbar-button" @click="actionSelectedItems(ADD_TO_PLAYLIST_ACTION, $event)"><v-icon>{{ACTIONS[ADD_TO_PLAYLIST_ACTION].icon}}</v-icon></v-btn>
+   <v-btn v-if="albumVersionSelection().length===2" :title="i18n('Group as versions')" :aria-label="i18n('Group as versions')" flat icon class="toolbar-button" @click="groupSelectedVersions()"><v-icon>merge_type</v-icon></v-btn>
    <v-btn :title="trans.addsel" flat icon class="toolbar-button" @click="actionSelectedItems(ADD_ACTION, $event)"><v-icon>add_circle_outline</v-icon></v-btn>
    <v-btn :title="trans.shufflesel" v-if="allowShuffle(items[items.length>1 && items[0].header ? 1 : 0])" flat icon class="toolbar-button" @click="actionSelectedItems(PLAY_SHUFFLE_ACTION, $event)"><img class="svg-img" :src="ACTIONS[PLAY_SHUFFLE_ACTION].svg | svgIcon(darkUi)"></img></v-btn>
    <v-btn :title="trans.playsel" flat icon class="toolbar-button" @click="actionSelectedItems(PLAY_ACTION, $event)"><v-icon>play_circle_outline</v-icon></v-btn>
@@ -1322,6 +1323,16 @@ var lmsBrowse = Vue.component("lms-browse", {
                 } else {
                     browseItemAction(this, act, item, index, event);
                 }
+            }
+        },
+        albumVersionSelection() {
+            return this.selection.size === 2 ? [...this.selection].map(index => this.items[index])
+                .filter(item => item && item.stdItem === STD_ITEM_ALBUM && /^album_id:[0-9]+$/.test(originalId(item.id))) : [];
+        },
+        groupSelectedVersions() {
+            const albums = this.albumVersionSelection();
+            if (albums.length === 2) {
+                browseMatchAlbums(this, ...albums);
             }
         },
         menuItemAction(act, item, index, event) {
