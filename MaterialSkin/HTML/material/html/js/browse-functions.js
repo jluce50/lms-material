@@ -1120,6 +1120,27 @@ function browseClick(view, item, index, event, ignoreOpenMenu) {
         return;
     }
     if (item.isPinned) {
+        const playlist = pinnedTidalPlaylistId(item);
+        if (playlist) {
+            if (!view.playerId()) {
+                bus.$emit('showError', undefined, i18n("No Player"));
+                return;
+            }
+            view.fetchItems({command:["tidal_browse", "items"], params:["type:playlist", "id:" + playlist, "menu:1"]},
+                {...item, cancache:false});
+            return;
+        }
+        if (isPinnedPlaylistFile(item)) {
+            lmsCommand("", ["material-skin", "resolve", "fav_url:" + (item.url || item.id)]).then(({data}) => {
+                if (data.result && data.result.playlist_id) {
+                    browseDoClick(view, {id:"playlist_id:" + data.result.playlist_id, title:item.title,
+                        stdItem:STD_ITEM_PLAYLIST, section:SECTION_PLAYLISTS, image:item.image}, index, event);
+                } else {
+                    bus.$emit('showError', undefined, i18n("Could not open the playlist."));
+                }
+            }).catch(error => bus.$emit('showError', error, i18n("Could not open the playlist.")));
+            return;
+        }
         if (item.custom) {
             performCustomAction(item, view.$store.state.player, null);
             return;
@@ -1328,6 +1349,19 @@ function browseFetchLibraryAlbum(view, browseAlbumId, found, done) {
         logError(err, ["albums"], params);
         found(undefined);
     });
+}
+
+function pinnedTidalPlaylistId(item) {
+    const match = item.isPinned && /^tidal:\/\/playlist:([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.exec(item.url || item.id || "");
+    return match ? match[1] : undefined;
+}
+
+function isPinnedPlaylistFile(item) {
+    return item.isPinned && /^file:\/\/\/.*\.m3u8?$/i.test(item.url || item.id || "");
+}
+
+function isBrowsablePinnedPlaylist(item) {
+    return item.isPinned && (pinnedTidalPlaylistId(item) || isPinnedPlaylistFile(item) || (item.id || "").startsWith("playlist_id:"));
 }
 
 function browseDoClick(view, item, index, event) {

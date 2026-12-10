@@ -249,7 +249,7 @@ var lmsBrowse = Vue.component("lms-browse", {
         <img v-else-if="citem.svg" class="image-grid-item-svg" :src="citem.svg | svgIcon(darkUi)" loading="lazy"></img>
         <img v-else class="image-grid-item-svg" :src="'image' | svgIcon(darkUi)" loading="lazy"></img>
        </div>
-       <div v-if="citem.image" class="image-grid-text" @click.stop="itemMenu(citem, isTop ? citem.gidx : (item.rs+col), $event)">{{citem.title}}</div>
+       <div v-if="citem.image" class="image-grid-text" @click.stop="clickGridTitle(citem, isTop ? citem.gidx : (item.rs+col), $event)">{{citem.title}}</div>
        <div v-else class="image-grid-text">{{citem.title}}</div>
        <div class="image-grid-text subtext" v-if="citem.libname">{{citem.libname}}</div>
        <div class="image-grid-text subtext" v-else v-html="citem.subtitle" v-bind:class="{'link-item':subtitlesClickable}" @click.stop="clickSubtitle(citem, isTop ? citem.gidx : (item.rs+col), $event)"></div>
@@ -1323,6 +1323,13 @@ var lmsBrowse = Vue.component("lms-browse", {
                 } else {
                     browseItemAction(this, act, item, index, event);
                 }
+            }
+        },
+        clickGridTitle(item, index, event) {
+            if (isBrowsablePinnedPlaylist(item)) {
+                this.click(item, index, event);
+            } else {
+                this.itemMenu(item, index, event);
             }
         },
         albumVersionSelection() {
