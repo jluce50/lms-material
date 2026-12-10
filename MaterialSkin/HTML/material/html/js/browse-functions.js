@@ -1458,6 +1458,11 @@ function browseAddCategories(view, item, isGenre) {
 }
 
 function browseItemAction(view, act, origItem, index, event, slimBrowseBaseActions) {
+    if (act === ALBUM_VERSIONS_ACTION) {
+        view.menu.show = false;
+        browseHeaderAction(view, act, event, true);
+        return;
+    }
     if (view.$store.state.desktopLayout && !view.$store.state.pinQueue && view.$store.state.showQueue) {
         view.$store.commit('setShowQueue', false);
         if (SEARCH_LIB_ACTION!=act || !origItem || origItem.id!=SEARCH_SHORTCUT) {
