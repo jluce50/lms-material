@@ -1042,8 +1042,28 @@ var lmsNowPlaying = Vue.component("lms-now-playing", {
             this.showTotal = !this.showTotal;
             setLocalStorageVal("showTotal", this.showTotal);
         },
-        showTranscode() {
+        async showTranscode() {
             let trk = this.playerStatus.current;
+            if (this.$store.state.player?.model === "HQPlayer") {
+                const playerId = this.playerId();
+                let path;
+                try {
+                    const {data} = await lmsCommand(playerId, ["hqplayerbridge", "signalpath"]);
+                    path = data.result?.bridges_loop?.find(bridge => bridge.playerid === playerId && Number(bridge.up));
+                } catch (error) {
+                    logError(error, "hqplayerbridge signalpath");
+                }
+                if (this.playerId() !== playerId || this.playerStatus.current.id !== trk.id) return;
+                const bitrate = trk.transTech?.bitrate;
+                const input = path?.source && bitrate && String(bitrate).length > 1
+                    ? path.source + ", " + bitrate
+                    : path?.source;
+                bus.$emit('dlg.open', 'iteminfo', { xlist:[
+                    {title:"Lyrion → HQPlayer", text:input || i18n("Unavailable")},
+                    {title:"HQPlayer output", text:path?.output || i18n("Unavailable")}
+                ] }, 350);
+                return;
+            }
             if (undefined!=trk.origTech && undefined!=trk.transTech) {
                 bus.$emit('dlg.open', 'iteminfo', { xlist:[{title:i18n("Source"), text:formatTechInfo(trk.origTech, trk.source, true)},
                                                            {title:i18n("Transcoded"), text:formatTechInfo(trk.transTech, trk.source, true)}] }, 350);

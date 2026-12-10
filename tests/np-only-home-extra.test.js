@@ -10,7 +10,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'MaterialSkin',
     'HTML', 'material', 'html', 'js', 'browse-page.js'), 'utf8');
 
 // Execute the actual Vue method, not a copy of the intended guard.
-const match = source.match(/        getHomeExtra\(\) \{[\s\S]*?\n        \},(?=\n        handleHomeExtra\()/);
+const match = source.match(/        getHomeExtra\(\) \{[\s\S]*?\r?\n        \},(?=\r?\n        handleHomeExtra\()/);
 assert.ok(match, 'getHomeExtra method not found in browse-page.js');
 const method = match[0];
 
