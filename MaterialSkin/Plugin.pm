@@ -422,6 +422,7 @@ sub initCLI {
     #                                                                      |  |  |has Tags
     #                                                                      |  |  |  |Function to call
     #                                                                      C  Q  T  F
+    Slim::Control::Request::addDispatch(['material-skin', 'tidal-durations', '_ids'], [0, 1, 1, \&_tidalDurations]);
     Slim::Control::Request::addDispatch(['material-skin', '_cmd'],        [0, 0, 1, \&_cliCommand]);
     Slim::Control::Request::addDispatch(['material-skin-client', '_cmd'], [1, 0, 1, \&_cliClientCommand]);
     Slim::Control::Request::addDispatch(['material-skin-group', '_cmd'],  [1, 0, 1, \&_cliGroupCommand]);
@@ -772,6 +773,27 @@ sub _releaseTypeName {
         last if $name;
     }
     return $name || $releaseType;
+}
+
+sub _tidalDurations {
+    my $request = shift;
+    my $ids = $request->getParam('_ids') || '';
+    if (length($ids) > 12000 || $ids !~ /\A[0-9]+(?:,[0-9]+)*\z/) {
+        $request->setStatusBadParams();
+        return;
+    }
+
+    require Slim::Utils::Cache;
+    my $cache = Slim::Utils::Cache->new;
+    my %durations;
+    foreach my $id (split /,/, $ids) {
+        # TIDAL populates this cache when it renders the playlist.
+        my $track = $cache->get('tidal_meta_' . $id);
+        $durations{$id} = $track->{duration}
+            if ref($track) eq 'HASH' && ($track->{duration} || 0) > 0;
+    }
+    $request->addResult('durations', \%durations);
+    $request->setStatusDone();
 }
 
 sub _cliCommand {

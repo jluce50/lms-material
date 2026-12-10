@@ -234,6 +234,40 @@ async function lmsListFragment(playerid, command, params, start, fagmentSize, ba
     });
 }
 
+async function lmsTidalPlaylist(playerid, command, commandId, start) {
+    const response = await lmsCommand(playerid, command, commandId);
+    const rows = response.data.result?.item_loop || [];
+    const tracks = new Map();
+    rows.forEach((row, index) => {
+        const info = row.actions?.info;
+        const url = row.presetParams?.favorites_url || row.url || "";
+        const trackId = /^tidal:\/\/(\d+)(?:\.|$)/.exec(url)?.[1] ||
+            (info?.cmd?.[0] === "tidal_info" && info.params?.type === "track" ? info.params.id : undefined);
+        if (trackId) {
+            const id = String(trackId);
+            row.playlistPosition = (start || 0) + index + 1;
+            if (!tracks.has(id)) {
+                tracks.set(id, []);
+            }
+            tracks.get(id).push(row);
+        }
+    });
+    if (tracks.size) {
+        try {
+            const {data} = await lmsCommand(playerid, ["material-skin", "tidal-durations", [...tracks.keys()].join(",")]);
+            for (const [id, rows] of tracks) {
+                const seconds = Number(data.result?.durations?.[id]);
+                if (seconds > 0) {
+                    rows.forEach(row => { row.durationStr = formatSeconds(seconds); });
+                }
+            }
+        } catch (err) {
+            logError(err, "tidal-durations");
+        }
+    }
+    return response;
+}
+
 async function lmsList(playerid, command, params, start, batchSize, cancache, commandId) {
     var count = undefined===batchSize ? LMS_BATCH_SIZE : 1==batchSize ? 1 : Math.max(batchSize, 50);
 
@@ -248,6 +282,9 @@ async function lmsList(playerid, command, params, start, batchSize, cancache, co
     cmdParams = [].concat(cmdParams, [undefined==start ? 0 : start, count]);
     if (params && params.length>0) {
         cmdParams = [].concat(cmdParams, params);
+    }
+    if (command[0] === "tidal_browse" && command[1] === "items" && params?.includes("type:playlist")) {
+        return lmsTidalPlaylist(playerid, cmdParams, commandId, start);
     }
     if (cancache && canUseCache) { // canUseCache defined in utils.js
         return idbKeyval.get(cacheKey(command, params, start, batchSize)).then(val => {

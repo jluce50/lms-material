@@ -289,6 +289,7 @@ var lmsBrowse = Vue.component("lms-browse", {
      </v-list-tile-avatar>
 
      <v-list-tile-avatar v-else-if="undefined!=item.tracknum" class="tnum">{{item.tracknum}}</v-list-tile-avatar>
+     <span v-if="item.playlistPosition" style="min-width:3ch; text-align:end; margin-inline-end:12px; opacity:0.65">{{item.playlistPosition}}</span>
 
      <img v-if="!item.selected && undefined!=item.tracknum && item.id==currentTrack" class="browse-current-indicator" :src="'pq-current' | indIcon"></img>
      <img v-else-if="!item.selected && undefined!=item.playlist_track_id && item.playlist_track_id==currentTrack" class="browse-current-indicator-playlist" :src="'pq-current' | indIcon"></img>
@@ -429,6 +430,7 @@ var lmsBrowse = Vue.component("lms-browse", {
      </v-list-tile-avatar>
 
      <v-list-tile-avatar v-else-if="undefined!=item.tracknum" class="tnum">{{item.tracknum}}</v-list-tile-avatar>
+     <span v-if="item.playlistPosition" style="min-width:3ch; text-align:end; margin-inline-end:12px; opacity:0.65">{{item.playlistPosition}}</span>
 
      <img v-if="!item.selected && undefined!=item.tracknum && item.id==currentTrack" class="browse-current-indicator" :src="'pq-current' | indIcon"></img>
      <img v-else-if="!item.selected && undefined!=item.playlist_track_id && item.playlist_track_id==currentTrack" class="browse-current-indicator-playlist" :src="'pq-current' | indIcon"></img>
