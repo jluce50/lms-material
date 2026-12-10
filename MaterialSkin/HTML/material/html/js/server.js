@@ -234,17 +234,47 @@ async function lmsListFragment(playerid, command, params, start, fagmentSize, ba
     });
 }
 
+function lmsTidalTrackId(row) {
+    const info = row.actions?.info || row.actions?.more;
+    const url = row.presetParams?.favorites_url || row.url || "";
+    const id = /^tidal:\/\/(\d+)(?:\.|$)/.exec(url)?.[1] ||
+        (info?.cmd?.[0] === "tidal_info" && info.params?.type === "track" ? info.params.id : undefined);
+    return id == null ? undefined : String(id);
+}
+
+function lmsMatchTidalEntries(ids, entries) {
+    // Match the visible tracks in both directions. An omitted duplicate can
+    // make an occurrence ambiguous even though its catalog track ID matches.
+    const earliest = [];
+    let cursor = 0;
+    for (const id of ids) {
+        while (cursor < entries.length && entries[cursor].id !== id) cursor++;
+        if (cursor === entries.length) return [];
+        earliest.push(cursor++);
+    }
+    const matches = new Array(ids.length);
+    cursor = entries.length - 1;
+    for (let index = ids.length - 1; index >= 0; index--) {
+        while (entries[cursor].id !== ids[index]) cursor--;
+        if (earliest[index] === cursor) matches[index] = entries[cursor];
+        cursor--;
+    }
+    return matches;
+}
+
 async function lmsTidalPlaylist(playerid, command, commandId, start) {
+    // TIDAL's direct browse command resets both paging arguments. Use the
+    // same playback feed through Lyrion's paginated XML Browser instead.
+    command[0] = "material-tidal";
+    command[3] = Math.min(command[3], 200);
     const response = await lmsCommand(playerid, command, commandId);
     const rows = response.data.result?.item_loop || [];
+    const playlist = command.find(param => typeof param === "string" && param.startsWith("id:"))?.slice(3);
     const tracks = new Map();
+    const ids = rows.map(lmsTidalTrackId);
     rows.forEach((row, index) => {
-        const info = row.actions?.info;
-        const url = row.presetParams?.favorites_url || row.url || "";
-        const trackId = /^tidal:\/\/(\d+)(?:\.|$)/.exec(url)?.[1] ||
-            (info?.cmd?.[0] === "tidal_info" && info.params?.type === "track" ? info.params.id : undefined);
-        if (trackId) {
-            const id = String(trackId);
+        const id = ids[index];
+        if (id) {
             row.playlistPosition = (start || 0) + index + 1;
             if (!tracks.has(id)) {
                 tracks.set(id, []);
@@ -252,6 +282,43 @@ async function lmsTidalPlaylist(playerid, command, commandId, start) {
             tracks.get(id).push(row);
         }
     });
+    const total = Number(response.data.result?.count);
+    response.tidalEditing = playlist && total > 0 && ids.length && ids.every(Boolean)
+        ? lmsCommand(playerid, ["material-skin", "tidal-entries", playlist], undefined, 80000)
+            .then(({data}) => data.result)
+            .then(async result => {
+                if (result?.status !== "ok") {
+                    return;
+                }
+                const entries = result.entries.filter(entry => entry.type === "tracks");
+                const offset = start || 0;
+                let page = entries.slice(offset, offset + rows.length);
+                if (entries.length !== total || page.length !== rows.length ||
+                    page.some((entry, index) => entry.id !== ids[index])) {
+                    let allIds = ids;
+                    if (offset || ids.length !== total) {
+                        allIds = offset === 0 ? ids.slice() : [];
+                        while (allIds.length < total) {
+                            const {data: full} = await lmsCommand(playerid,
+                                [...command.slice(0, 2), allIds.length, Math.min(total - allIds.length, 200),
+                                    ...command.slice(4).filter(param => param !== "refresh:1")]);
+                            const batch = full.result?.item_loop;
+                            if (!batch?.length || Number(full.result.count) !== total ||
+                                Number(full.result.offset) !== allIds.length) return;
+                            allIds.push(...batch.map(lmsTidalTrackId));
+                        }
+                    }
+                    if (allIds.length !== total || ids.some((id, index) => allIds[offset + index] !== id)) return;
+                    page = lmsMatchTidalEntries(allIds, entries).slice(offset, offset + rows.length);
+                }
+                const next = new Map(result.entries.map((entry, index) =>
+                    [entry.entry, result.entries[index + 1]?.entry || "end"]));
+                return rows.map((row, index) => {
+                    const entry = page[index]?.entry;
+                    return entry && { playlist, entry, next: next.get(entry), revision: result.revision };
+                });
+            }).catch(err => logError(err, "tidal-entries"))
+        : undefined;
     if (tracks.size) {
         try {
             const {data} = await lmsCommand(playerid, ["material-skin", "tidal-durations", [...tracks.keys()].join(",")]);

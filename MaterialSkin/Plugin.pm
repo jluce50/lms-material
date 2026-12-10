@@ -423,6 +423,27 @@ sub initCLI {
     #                                                                      |  |  |  |Function to call
     #                                                                      C  Q  T  F
     Slim::Control::Request::addDispatch(['material-skin', 'tidal-durations', '_ids'], [0, 1, 1, \&_tidalDurations]);
+    Slim::Control::Request::addDispatch(['material-skin', 'tidal-entries', '_playlist'], [0, 1, 1, sub {
+        require Plugins::MaterialSkin::TidalPlaylist;
+        Plugins::MaterialSkin::TidalPlaylist::command($_[0], 0);
+    }]);
+    Slim::Control::Request::addDispatch(['material-skin', 'tidal-move', '_playlist', '_entry', '_before', '_revision'], [0, 0, 1, sub {
+        require Plugins::MaterialSkin::TidalPlaylist;
+        Plugins::MaterialSkin::TidalPlaylist::command($_[0], 1);
+    }]);
+    Slim::Control::Request::addDispatch(['material-skin', 'tidal-remove', '_playlist', '_entry', '_revision'], [0, 0, 1, sub {
+        require Plugins::MaterialSkin::TidalPlaylist;
+        Plugins::MaterialSkin::TidalPlaylist::command($_[0], 2);
+    }]);
+    foreach my $dispatch (
+        [['material-tidal', 'items', '_index', '_quantity'], 1],
+        [['material-tidal', 'playlist', '_method'], 1],
+    ) {
+        Slim::Control::Request::addDispatch($dispatch->[0], [1, $dispatch->[1], 1, sub {
+            require Plugins::MaterialSkin::TidalPlaylist;
+            Plugins::MaterialSkin::TidalPlaylist::browse($_[0]);
+        }]);
+    }
     Slim::Control::Request::addDispatch(['material-skin', '_cmd'],        [0, 0, 1, \&_cliCommand]);
     Slim::Control::Request::addDispatch(['material-skin-client', '_cmd'], [1, 0, 1, \&_cliClientCommand]);
     Slim::Control::Request::addDispatch(['material-skin-group', '_cmd'],  [1, 0, 1, \&_cliGroupCommand]);

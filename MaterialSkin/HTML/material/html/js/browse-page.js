@@ -176,9 +176,10 @@ var lmsBrowse = Vue.component("lms-browse", {
     </template>
    </div>
   </div>
+  <div v-if="tidalMovePending" role="status" style="padding:4px 12px">{{tidalMovePending === 'remove' ? i18n("Removing track…") : i18n("Saving order…")}}</div>
   <div class="lms-list" id="browse-list" style="overflow:auto;" v-bind:class="{'lms-image-grid':grid.allowed&&grid.use,'lms-grouped-image-grid':grid.allowed&&grid.use && variableGridHeight,'lms-image-grid-jump':grid.allowed&&grid.use && filteredJumplist.length>1,'lms-list-jump':!(grid.allowed&&grid.use) && filteredJumplist.length>1,'bgnd-blur':drawBgndImage,'backdrop-blur':drawBackdrop, 'browse-track-list':showTrackListCommands}">
 
-   <RecycleScroller v-if="grid.allowed&&grid.use" :items="grid.rows" :item-size="variableGridHeight ? null : GRID_TEXT_ONLY==grid.type ? grid.ih : (grid.ih - (grid.haveSubtitle || isTop || current.id.startsWith(TOP_ID_PREFIX) ? 0 : GRID_SINGLE_LINE_DIFF))" page-mode key-field="id" :buffer="LMS_SCROLLER_GRID_BUFFER">
+   <RecycleScroller v-if="grid.allowed&&grid.use" key="browse-grid" :items="grid.rows" :item-size="variableGridHeight ? null : GRID_TEXT_ONLY==grid.type ? grid.ih : (grid.ih - (grid.haveSubtitle || isTop || current.id.startsWith(TOP_ID_PREFIX) ? 0 : GRID_SINGLE_LINE_DIFF))" page-mode key-field="id" :buffer="LMS_SCROLLER_GRID_BUFFER">
     <div slot-scope="{item}" :class="[grid.few?'image-grid-few':'image-grid-full-width', GRID_TEXT_ONLY==grid.type && items.length>0 && items[0].stdItem==STD_ITEM_GENRE ? 'genre-grid' : '', GRID_TEXT_ONLY!=grid.type && (variableGridHeight ? item.hasSub : grid.haveSubtitle)?'image-grid-with-sub':'',grid.type==GRID_ICON_ONLY_ONLY?'icon-only':'',item.ihe&&!item.header&&!item.spacer?'grid-scroll':'']">
 
      <div v-if="item.spacer"></div>
@@ -270,7 +271,7 @@ var lmsBrowse = Vue.component("lms-browse", {
     </div>
    </RecycleScroller>
 
-   <RecycleScroller v-else-if="useRecyclerForLists" :items="items" :item-size="LMS_LIST_ELEMENT_SIZE" page-mode key-field="id" :buffer="LMS_SCROLLER_LIST_BUFFER">
+   <RecycleScroller v-else-if="useRecyclerForLists" key="browse-track-list" :items="items" :item-size="LMS_LIST_ELEMENT_SIZE" page-mode key-field="id" :buffer="LMS_SCROLLER_LIST_BUFFER">
     <v-list-tile avatar @click="click(item, index, $event)" slot-scope="{item, index}" @dragstart="dragStart(index, $event)" @dragenter.prevent="" @dragend="dragEnd()" @dragover="dragOver(index, $event)" @drop="drop(index, $event)" :draggable="item.draggable && (current.section!=SECTION_FAVORITES || 0==selection.size)" v-bind:class="{'browse-header':item.header, 'search-highlight':highlightIndex==index, 'highlight':item.highlight, 'list-active': (menu.show && index==menu.index) || (fetchingItem==item.id), 'drop-target':dragActive && index==dropIndex}" @contextmenu.prevent="contextMenu(item, index, $event)">
      <v-list-tile-avatar v-if="item.selected" :tile="true" class="lms-avatar">
       <v-icon>check_box</v-icon>
@@ -290,6 +291,16 @@ var lmsBrowse = Vue.component("lms-browse", {
 
      <v-list-tile-avatar v-else-if="undefined!=item.tracknum" class="tnum">{{item.tracknum}}</v-list-tile-avatar>
      <span v-if="item.playlistPosition" style="min-width:3ch; text-align:end; margin-inline-end:12px; opacity:0.65">{{item.playlistPosition}}</span>
+     <button v-if="item.tidalEdit && listSize>1 && !queryParams.party && selection.size==0" type="button" class="tidal-reorder-handle"
+             style="width:44px; height:44px; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab"
+             :data-tidal-entry="item.tidalEdit.entry" :disabled="tidalMovePending"
+             aria-label="Reorder track" title="Drag to reorder, or use the up and down arrow keys"
+             @click.stop.prevent @contextmenu.stop.prevent @dragstart.stop.prevent
+             @pointerdown.stop.prevent="startTidalDrag(item, $event)"
+             @keydown.up.stop.prevent="stepTidalTrack(item, -1)"
+             @keydown.down.stop.prevent="stepTidalTrack(item, 1)">
+      <v-icon>drag_handle</v-icon>
+     </button>
 
      <img v-if="!item.selected && undefined!=item.tracknum && item.id==currentTrack" class="browse-current-indicator" :src="'pq-current' | indIcon"></img>
      <img v-else-if="!item.selected && undefined!=item.playlist_track_id && item.playlist_track_id==currentTrack" class="browse-current-indicator-playlist" :src="'pq-current' | indIcon"></img>
@@ -431,6 +442,16 @@ var lmsBrowse = Vue.component("lms-browse", {
 
      <v-list-tile-avatar v-else-if="undefined!=item.tracknum" class="tnum">{{item.tracknum}}</v-list-tile-avatar>
      <span v-if="item.playlistPosition" style="min-width:3ch; text-align:end; margin-inline-end:12px; opacity:0.65">{{item.playlistPosition}}</span>
+     <button v-if="item.tidalEdit && listSize>1 && !queryParams.party && selection.size==0" type="button" class="tidal-reorder-handle"
+             style="width:44px; height:44px; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab"
+             :data-tidal-entry="item.tidalEdit.entry" :disabled="tidalMovePending"
+             aria-label="Reorder track" title="Drag to reorder, or use the up and down arrow keys"
+             @click.stop.prevent @contextmenu.stop.prevent @dragstart.stop.prevent
+             @pointerdown.stop.prevent="startTidalDrag(item, $event)"
+             @keydown.up.stop.prevent="stepTidalTrack(item, -1)"
+             @keydown.down.stop.prevent="stepTidalTrack(item, 1)">
+      <v-icon>drag_handle</v-icon>
+     </button>
 
      <img v-if="!item.selected && undefined!=item.tracknum && item.id==currentTrack" class="browse-current-indicator" :src="'pq-current' | indIcon"></img>
      <img v-else-if="!item.selected && undefined!=item.playlist_track_id && item.playlist_track_id==currentTrack" class="browse-current-indicator-playlist" :src="'pq-current' | indIcon"></img>
@@ -511,6 +532,11 @@ var lmsBrowse = Vue.component("lms-browse", {
      <v-list-tile-title>{{ACTIONS[SHOW_IMAGE_ACTION].title}}</v-list-tile-title>
     </v-list-tile>
    </template>
+   <v-list-tile v-if="menu.item.tidalEdit && !queryParams.party && !LMS_KIOSK_MODE"
+                role="menuitem" :disabled="!!tidalMovePending" @click="removeTidalTrack(menu.item)">
+    <v-list-tile-avatar><v-icon>remove_circle_outline</v-icon></v-list-tile-avatar>
+    <v-list-tile-title>{{i18n("Remove from playlist")}}</v-list-tile-title>
+   </v-list-tile>
   </v-list>
   <v-list v-else-if="menu.history">
    <template v-for="(item, index) in menu.history">
@@ -631,6 +657,7 @@ var lmsBrowse = Vue.component("lms-browse", {
             trackWide: TRACK_WIDE_ONE,
             searchActive: 0,
             dragActive: false,
+            tidalMovePending: false,
             dropIndex: -1,
             highlightIndex: -1,
             highlightSubIndex: -1,
@@ -1000,6 +1027,187 @@ var lmsBrowse = Vue.component("lms-browse", {
         }.bind(this));
     },
     methods: {
+        startTidalDrag(item, event) {
+            if (this.tidalMovePending || this.cancelTidalDrag || event.isPrimary === false ||
+                (event.pointerType === "mouse" && event.button !== 0)) {
+                return;
+            }
+            const scroll = this.scrollElement;
+            const pointer = event.pointerId;
+            const startY = event.clientY;
+            let x = event.clientX;
+            let y = startY;
+            let targetRow;
+            let before;
+            let frame;
+
+            const clearTarget = () => {
+                if (targetRow) {
+                    targetRow.style.boxShadow = "";
+                    targetRow = undefined;
+                }
+                before = undefined;
+            };
+            const update = (autoScroll) => {
+                clearTarget();
+                if (Math.abs(y - startY) >= 5) {
+                    const bounds = scroll.getBoundingClientRect();
+                    const top = Math.max(0, bounds.top);
+                    const bottom = Math.min(window.innerHeight, bounds.bottom);
+                    if (autoScroll && y >= top && y < top + 40) {
+                        scroll.scrollTop -= 12;
+                    } else if (autoScroll && y <= bottom && y > bottom - 40) {
+                        scroll.scrollTop += 12;
+                    }
+                    const row = document.elementFromPoint(x, y)?.closest(".v-list__tile");
+                    const entry = row?.querySelector("[data-tidal-entry]")?.dataset.tidalEntry;
+                    const target = this.items.find(rowItem => rowItem.tidalEdit?.entry === entry && entry);
+                    if (target && target !== item && target.tidalEdit.revision === item.tidalEdit.revision) {
+                        const rect = row.getBoundingClientRect();
+                        const above = y < (rect.top + rect.bottom) / 2;
+                        before = above ? entry : target.tidalEdit.next;
+                        targetRow = row;
+                        row.style.boxShadow = above ? "inset 0 2px currentColor" : "inset 0 -2px currentColor";
+                    }
+                }
+            };
+            const animate = () => {
+                update(true);
+                frame = requestAnimationFrame(animate);
+            };
+            const move = moveEvent => {
+                if (moveEvent.pointerId === pointer) {
+                    x = moveEvent.clientX;
+                    y = moveEvent.clientY;
+                }
+            };
+            const finish = endEvent => {
+                if (endEvent.pointerId !== pointer) return;
+                x = endEvent.clientX;
+                y = endEvent.clientY;
+                if (endEvent.type === "pointerup") update(false);
+                const destination = endEvent.type === "pointerup" && before;
+                this.cancelTidalDrag();
+                if (destination) {
+                    this.moveTidalTrack(item, destination);
+                }
+            };
+            this.cancelTidalDrag = () => {
+                window.removeEventListener("pointermove", move, true);
+                window.removeEventListener("pointerup", finish, true);
+                window.removeEventListener("pointercancel", finish, true);
+                window.removeEventListener("blur", this.cancelTidalDrag);
+                cancelAnimationFrame(frame);
+                clearTarget();
+                this.cancelTidalDrag = undefined;
+            };
+            window.addEventListener("pointermove", move, true);
+            window.addEventListener("pointerup", finish, true);
+            window.addEventListener("pointercancel", finish, true);
+            window.addEventListener("blur", this.cancelTidalDrag);
+            frame = requestAnimationFrame(animate);
+        },
+        stepTidalTrack(item, direction) {
+            const neighbor = this.items[this.items.indexOf(item) + direction]?.tidalEdit;
+            if (neighbor?.revision === item.tidalEdit.revision) {
+                this.moveTidalTrack(item, direction < 0 ? neighbor.entry : neighbor.next);
+            }
+        },
+        async moveTidalTrack(item, before) {
+            const { playlist, entry, next, revision } = item.tidalEdit;
+            if (this.tidalMovePending || this.fetchingItem != undefined || !this.items.includes(item) || before === entry || before === next) {
+                return;
+            }
+            const command = this.command;
+            const items = this.items;
+            const original = items.slice();
+            const source = items.indexOf(item);
+            let target = items.findIndex(row => row.tidalEdit?.entry === before);
+            if (target < 0) {
+                const previous = items.findIndex(row => row.tidalEdit?.next === before);
+                if (previous >= 0) target = previous + 1;
+            }
+            this.tidalMovePending = true;
+            if (target >= 0) {
+                items.splice(source, 1);
+                items.splice(target > source ? target - 1 : target, 0, item);
+                items.forEach((row, index) => { row.playlistPosition = index + 1; });
+            }
+            let saved = false;
+            try {
+                const {data} = await lmsCommand(this.playerId(),
+                    ["material-skin", "tidal-move", playlist, entry, before, revision], undefined, 85000);
+                const status = data.result?.status;
+                if (status === "ok") {
+                    saved = true;
+                    bus.$emit("showMessage", "Playlist order saved in TIDAL");
+                } else if (status === "changed") {
+                    bus.$emit("showMessage", "The TIDAL playlist changed. Try again after it reloads.");
+                } else if (status === "forbidden") {
+                    bus.$emit("showMessage", "TIDAL denied permission to edit this playlist");
+                } else {
+                    bus.$emit("showMessage", "Could not confirm the new TIDAL playlist order");
+                }
+            } catch (error) {
+                logError(error, "tidal-move");
+                bus.$emit("showMessage", "Could not confirm the new TIDAL playlist order");
+            } finally {
+                if (this.command === command && this.items === items) {
+                    if (!saved) items.splice(0, items.length, ...original);
+                    items.forEach((row, index) => {
+                        row.playlistPosition = index + 1;
+                        this.$set(row, 'tidalEdit', undefined);
+                    });
+                    await this.refreshList(true);
+                }
+                this.tidalMovePending = false;
+            }
+        },
+        async removeTidalTrack(item) {
+            if (!item.tidalEdit || this.tidalMovePending || this.fetchingItem != undefined) return;
+            const command = this.command;
+            const edit = item.tidalEdit;
+            this.menu.show = false;
+            const title = replaceHtmlBrackets(stripTags(item.title));
+            const playlistTitle = replaceHtmlBrackets(stripTags(this.current.title));
+            const approved = await confirm(i18n("Remove “%1” from “%2”?", title, playlistTitle), i18n("Remove"));
+            if (!approved || this.command !== command || this.tidalMovePending ||
+                this.fetchingItem != undefined || !this.items.includes(item) || item.tidalEdit !== edit) return;
+            this.tidalMovePending = "remove";
+            try {
+                const {data} = await lmsCommand(this.playerId(),
+                    ["material-skin", "tidal-remove", edit.playlist, edit.entry, edit.revision], undefined, 85000);
+                const status = data.result?.status;
+                if (status === "ok") {
+                    bus.$emit("showMessage", i18n("Removed from playlist"));
+                } else if (status === "changed") {
+                    bus.$emit("showMessage", i18n("The TIDAL playlist changed. Try again after it reloads."));
+                } else if (status === "forbidden") {
+                    bus.$emit("showMessage", i18n("TIDAL denied permission to edit this playlist"));
+                } else {
+                    bus.$emit("showMessage", i18n("Could not confirm removal from the TIDAL playlist"));
+                }
+            } catch (error) {
+                logError(error, "tidal-remove");
+                bus.$emit("showMessage", i18n("Could not confirm removal from the TIDAL playlist"));
+            } finally {
+                if (this.command === command) {
+                    this.items.forEach(row => this.$set(row, "tidalEdit", undefined));
+                    await this.refreshList(true);
+                }
+                this.tidalMovePending = false;
+            }
+        },
+        applyTidalEditing(response, rows) {
+            if (!response.tidalEditing) return;
+            response.tidalEditing.then(edits => {
+                if (!edits) return;
+                for (const row of rows) {
+                    const index = row.playlistPosition - 1 - Number(response.data.result.offset || 0);
+                    if (edits[index]) this.$set(row, 'tidalEdit', edits[index]);
+                }
+            });
+        },
         updateSortStrings() {
             B_ALBUM_SORTS=[
                 { key:"album",           label:lmsOptions.supportReleaseTypes ? i18n("Release") : i18n("Album")},
@@ -1130,17 +1338,19 @@ var lmsBrowse = Vue.component("lms-browse", {
             return data.id==this.reqId;
         },
         fetchItems(command, item, prevPage, startIndex) {
-            if (this.fetchingItem!=undefined) {
+            if (this.fetchingItem!=undefined || (startIndex > 0 && this.tidalMovePending)) {
                 return;
             }
 
             this.fetchingItem = item.id;
             var count = item.stdItem==STD_ITEM_PLAYLIST ? lmsOptions.pagedBatchSize : (item.limit ? item.limit : LMS_BATCH_SIZE);
-            lmsList(this.playerId(), command.command, command.params, undefined==startIndex ? 0 : startIndex, count, item.cancache, this.nextReqId()).then(({data}) => {
+            lmsList(this.playerId(), command.command, command.params, undefined==startIndex ? 0 : startIndex, count, item.cancache, this.nextReqId()).then(response => {
+                const {data} = response;
                 if (this.isCurrentReq(data)) {
                     var resp = parseBrowseResp(data, item, this.options, item.cancache && browseCanUseCache(this) ? cacheKey(command.command, command.params, 0, count) : undefined);
                     this.fetchingItem = undefined;
                     browseHandleListResponse(this, item, command, resp, prevPage, startIndex>0);
+                    this.applyTidalEditing(response, resp.items);
                 }
             }).catch(err => {
                 this.fetchingItem = undefined;
@@ -1328,7 +1538,10 @@ var lmsBrowse = Vue.component("lms-browse", {
             }
         },
         clickGridTitle(item, index, event) {
-            if (isBrowsablePinnedPlaylist(item)) {
+            if (typeof browseClick !== "function") {
+                return;
+            }
+            if (tidalPlaylistId(item) || isBrowsablePinnedPlaylist(item)) {
                 this.click(item, index, event);
             } else {
                 this.itemMenu(item, index, event);
@@ -1600,9 +1813,13 @@ var lmsBrowse = Vue.component("lms-browse", {
             if (stdItem==STD_ITEM_PLAYLIST && count>LMS_MAX_PLAYLIST_EDIT_SIZE) {
                 return;
             }
-            lmsList(this.playerId(), this.command.command, this.command.params, 0, count, this.current.cancache).then(({data}) => {
+            const command = this.command;
+            return lmsList(this.playerId(), command.command, command.params, 0, count, this.current.cancache).then(response => {
+                if (this.command !== command) return;
+                const {data} = response;
                 var resp = parseBrowseResp(data, this.current, this.options, this.current.cancache && browseCanUseCache(this) ? cacheKey(this.command.command, this.command.params, 0, LMS_BATCH_SIZE) : undefined);
                 this.items=resp.items;
+                this.applyTidalEditing(response, resp.items);
                 this.listSize=resp.listSize;
                 this.jumplist=resp.jumplist;
                 this.filteredJumplist = [];
@@ -2782,6 +2999,7 @@ var lmsBrowse = Vue.component("lms-browse", {
         },
     },
     beforeDestroy() {
+        if (this.cancelTidalDrag) this.cancelTidalDrag();
         if (undefined!==this.updateTimer) {
             clearTimeout(this.updateTimer);
             this.updateTimer = undefined;

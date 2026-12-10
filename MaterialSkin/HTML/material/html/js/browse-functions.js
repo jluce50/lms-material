@@ -337,6 +337,11 @@ function browseGetCurrent(view) {
 
 function browseHandleListResponse(view, item, command, resp, prevPage, appendItems) {
     if (resp && resp.items) {
+        if (command.command[0] === "tidal_browse" && command.command[1] === "items" &&
+            command.params?.includes("type:playlist")) {
+            resp.canUseGrid = false;
+            resp.forceGrid = false;
+        }
         if (appendItems) {
             view.items.push.apply(view.items, resp.items);
             try {
@@ -1119,17 +1124,17 @@ function browseClick(view, item, index, event, ignoreOpenMenu) {
         }
         return;
     }
-    if (item.isPinned) {
-        const playlist = pinnedTidalPlaylistId(item);
-        if (playlist) {
-            if (!view.playerId()) {
-                bus.$emit('showError', undefined, i18n("No Player"));
-                return;
-            }
-            view.fetchItems({command:["tidal_browse", "items"], params:["type:playlist", "id:" + playlist, "menu:1"]},
-                {...item, cancache:false});
+    const tidalPlaylist = tidalPlaylistId(item);
+    if (tidalPlaylist) {
+        if (!view.playerId()) {
+            bus.$emit('showError', undefined, i18n("No Player"));
             return;
         }
+        view.fetchItems({command:["tidal_browse", "items"], params:["type:playlist", "id:" + tidalPlaylist, "menu:1"]},
+            {...item, cancache:false, slimbrowse:true});
+        return;
+    }
+    if (item.isPinned) {
         if (isPinnedPlaylistFile(item)) {
             lmsCommand("", ["material-skin", "resolve", "fav_url:" + (item.url || item.id)]).then(({data}) => {
                 if (data.result && data.result.playlist_id) {
@@ -1351,8 +1356,9 @@ function browseFetchLibraryAlbum(view, browseAlbumId, found, done) {
     });
 }
 
-function pinnedTidalPlaylistId(item) {
-    const match = item.isPinned && /^tidal:\/\/playlist:([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.exec(item.url || item.id || "");
+function tidalPlaylistId(item) {
+    const url = item.presetParams?.favorites_url || item.url || item.id || "";
+    const match = /^tidal:\/\/playlist:([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.exec(url);
     return match ? match[1] : undefined;
 }
 
@@ -1361,7 +1367,7 @@ function isPinnedPlaylistFile(item) {
 }
 
 function isBrowsablePinnedPlaylist(item) {
-    return item.isPinned && (pinnedTidalPlaylistId(item) || isPinnedPlaylistFile(item) || (item.id || "").startsWith("playlist_id:"));
+    return item.isPinned && (tidalPlaylistId(item) || isPinnedPlaylistFile(item) || (item.id || "").startsWith("playlist_id:"));
 }
 
 function browseDoClick(view, item, index, event) {

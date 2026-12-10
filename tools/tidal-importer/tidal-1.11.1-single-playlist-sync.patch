@@ -1,0 +1,118 @@
+diff --git a/Importer.pm b/Importer.pm
+index 8d86e9ff..6984198d 100644
+--- a/Importer.pm
++++ b/Importer.pm
+@@ -248,7 +248,7 @@ sub needsUpdate { if (!main::SCANNER) {
+ 
+ 	my $lastScanTime = $cache->get('tidal_library_last_scan') || return $cb->(1);
+ 	my @keys = qw(updatedFavoriteArtists updatedFavoriteTracks updatedFavoriteAlbums);
+-	push @keys, qw(updatedFavoritePlaylists updatedPlaylists) unless $class->ignorePlaylists;
++	push @keys, 'updatedFavoritePlaylists' unless $class->ignorePlaylists;
+ 
+ 	Async::Util::achain(
+ 		steps => [ map {
+@@ -264,10 +264,13 @@ sub needsUpdate { if (!main::SCANNER) {
+ 						my (undef, $timestamp) = @_;
+ 
+ 						foreach (@keys) {
+-							return $acb->(1) if $timestamp->{$_} > $lastScanTime;
++							if ($timestamp->{$_} > $lastScanTime) {
++                                $log->info("TIDAL import needed: $_");
++                                return $acb->(1);
++                            }
+ 						}
+ 
+-						return $acb->(0);
++						return $acb->($class->ignorePlaylists ? 0 : { changed => $timestamp->{updatedPlaylists} || 0 });
+ 					});
+ 				}
+ 			);
+@@ -275,17 +278,8 @@ sub needsUpdate { if (!main::SCANNER) {
+ 			if (!$class->ignorePlaylists) {
+ 				push @tasks, sub {
+ 					my ($input, $acb) = @_;
+-					return $acb->($input) if $input;
+-
+-					$api->getCollectionPlaylists(sub {
+-						my $playlists = shift;
+-
+-						foreach (@$playlists) {
+-							return $acb->(1) if str2time($_->{item}->{lastUpdated}) > $lastScanTime;
+-						}
+-
+-						return $acb->(0);
+-					}, 1);
++					return $acb->($input) unless ref($input) eq 'HASH';
++					_checkPlaylists($api, $input->{changed}, $lastScanTime, $acb);
+ 				};
+ 			}
+ 
+@@ -298,6 +292,68 @@ sub needsUpdate { if (!main::SCANNER) {
+ 	);
+ } }
+ 
++sub _checkPlaylists {
++    my ($api, $aggregate, $scan, $cb) = @_;
++    my $rows = Slim::Schema->dbh->selectall_arrayref(
++        "SELECT url, title FROM tracks WHERE url LIKE 'tidal://playlist:%'");
++    my %local = map { substr($_->[0], length('tidal://playlist:')) => $_->[1] } @$rows;
++    my %saved;
++    if (keys(%{_enabledAccounts()}) == 1) {
++        for my $id (keys %local) {
++            my $marker = $cache->get("material_tidal_local_order_$id");
++            $saved{$id} = $marker if $marker && $marker->{scan} == $scan;
++        }
++    }
++    if (!%saved) {
++        return $cb->(1) if $aggregate > $scan;
++        return $api->getCollectionPlaylists(sub {
++            my ($playlists) = @_;
++            my $changed = grep { (str2time($_->{lastUpdated} || '') || 0) > $scan } @{$playlists || []};
++            $cb->($changed ? 1 : 0);
++        }, 1);
++    }
++
++    # A scan may be skipped only after confirming the collection and the exact
++    # TIDAL entry order. Other changes fall back to the normal importer.
++    my $fallback = sub {
++        $log->warn("TIDAL single-playlist sync fell back to the importer: $_[0]");
++        $cb->(1);
++    };
++    my $user = $api->userId;
++    $api->_get("/users/$user/playlistsAndFavoritePlaylists", sub {
++        my ($result) = @_;
++        my $items = $result->{items};
++        return $fallback->("collection size " . scalar(@{$items || []}) . "/" . ($result->{totalNumberOfItems} // "unknown") . " vs " . scalar(keys %local)) unless ref($items) eq 'ARRAY' && @$items == keys(%local)
++            && @$items == ($result->{totalNumberOfItems} // -1);
++        my ($changedId, $changedStamp, %seen);
++        for my $item (@$items) {
++            my $playlist = $item->{playlist} || {};
++            my $id = $playlist->{uuid} || '';
++            my $stamp = str2time($playlist->{lastUpdated} || '') || 0;
++            return $fallback->('the collection includes a duplicate or unknown playlist') if $seen{$id}++ || !exists $local{$id};
++            return $fallback->('a playlist has no update timestamp') unless $stamp;
++            next if $stamp <= $scan;
++            my $title = 'TIDAL' . string('COLON') . ' ' . ($playlist->{title} || '');
++            return $fallback->('the changed playlist title differs from the imported title') unless ($local{$id} || '') eq $title;
++            my $marker = $saved{$id};
++            return $fallback->("playlist revision timestamp $stamp outside tracked edit " . ($marker ? "$marker->{start}-$marker->{saved}" : "missing")) unless !$changedId && $marker
++                && $stamp >= $marker->{start} && $stamp < $marker->{saved} + 1;
++            ($changedId, $changedStamp) = ($id, $stamp);
++        }
++        return $cb->($aggregate > $scan ? 1 : 0) unless $changedId;
++        return $fallback->("collection timestamp $aggregate exceeds playlist timestamp $changedStamp") if $aggregate > $changedStamp;
++        require Plugins::MaterialSkin::TidalPlaylist;
++        my $marker = $saved{$changedId};
++        Plugins::MaterialSkin::TidalPlaylist::verifyLocalRevision($changedId, $marker->{revision}, sub {
++            my $current = $cache->get("material_tidal_local_order_$changedId");
++            return $fallback->("TIDAL entries differ from the locally synced order") unless $_[0] && $current && $current->{revision} eq $marker->{revision};
++            $current->{poll_verified} = time();
++            $cache->set("material_tidal_local_order_$changedId", $current, 86400);
++            $cb->(0);
++        });
++    }, { _nocache => 1, _page => Plugins::TIDAL::API::PLAYLIST_LIMIT(), limit => Plugins::TIDAL::API::MAX_LIMIT() });
++}
++
+ sub _enabledAccounts {
+ 	my $accounts = $prefs->get('accounts');
+ 	my $dontImportAccounts = $prefs->get('dontImportAccounts');
