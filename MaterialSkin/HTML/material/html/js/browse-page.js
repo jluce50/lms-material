@@ -40,9 +40,31 @@ const TRACK_WIDE_ONE = 0
 
 var lmsBrowse = Vue.component("lms-browse", {
     template: `
-<div id="browse-view" v-bind:class="{'detailed-sub':showDetailedSubtoolbar, 'indent-both':showDetailedSubtoolbar && isTrackList && wide>WIDE_COVER_IDENT && (!desktopLayout || !pinQueue), 'indent-right':showDetailedSubtoolbar && isTrackList && wide==WIDE_COVER_IDENT && (!desktopLayout || !pinQueue), 'indent-left':showDetailedSubtoolbar && wide>=WIDE_INDENT_L && (!desktopLayout || !pinQueue), 'detailed-img-track-list':showDetailedSubtoolbar&&isImageTrackList}">
+<div id="browse-view" v-bind:class="{'luce-track-list-layout':luceTrackListLayout, 'detailed-sub':showDetailedSubtoolbar, 'indent-both':showDetailedSubtoolbar && isTrackList && wide>WIDE_COVER_IDENT && (!desktopLayout || !pinQueue), 'indent-right':showDetailedSubtoolbar && isTrackList && wide==WIDE_COVER_IDENT && (!desktopLayout || !pinQueue), 'indent-left':showDetailedSubtoolbar && wide>=WIDE_INDENT_L && (!desktopLayout || !pinQueue), 'detailed-img-track-list':showDetailedSubtoolbar&&isImageTrackList}">
  <div class="noselect" v-bind:class="{'subtoolbar-cover':showDetailedSubtoolbar&&drawBgndImage,'subtoolbar-tracklist':showTrackListCommands}">
  <div class="subtoolbar" v-bind:class="{'toolbar-blur':showDetailedSubtoolbar}">
+  <section v-if="luceTrackListLayout" class="luce-track-list-header" :aria-label="toolbarTitle">
+   <div class="luce-track-list-navigation">
+    <v-btn flat icon @click="backBtnPressed(false)" :aria-label="trans.goBack"><v-icon>{{BACK_ARROW}}</v-icon></v-btn>
+    <v-btn v-if="history.length>1 && homeButton" flat icon @click="homeBtnPressed()" :aria-label="trans.goHome"><v-icon>home</v-icon></v-btn>
+   </div>
+   <div v-if="currentImages && currentImages.length>1" class="luce-track-list-art luce-track-list-collage" aria-hidden="true">
+    <img v-for="(image, index) in currentImages.slice(0, 4)" :key="index" :src="image" alt="">
+   </div>
+   <img v-else-if="currentImage || (currentImages && currentImages.length)" class="luce-track-list-art" :src="currentImage || currentImages[0]" alt="">
+   <div v-else class="luce-track-list-art luce-track-list-art-placeholder" aria-hidden="true"><v-icon>queue_music</v-icon></div>
+   <div class="luce-track-list-details">
+    <h1>{{toolbarTitle}}</h1>
+    <div v-if="detailedSubTop || toolbarSubTitle" class="luce-track-list-artist" v-html="detailedSubTop || toolbarSubTitle"></div>
+    <div v-if="detailedSubBot" class="luce-track-list-meta" v-html="detailedSubBot"></div>
+    <div class="luce-track-list-actions">
+     <button type="button" class="luce-track-list-play" :disabled="!allTracksItem && items.length===0" @click.stop="headerAction(PLAY_ALL_ACTION, $event)"><v-icon>play_arrow</v-icon>{{ACTIONS[PLAY_ACTION].short}}</button>
+     <button type="button" :disabled="!allTracksItem && items.length===0" @click.stop="headerAction(ADD_ALL_ACTION, $event)"><v-icon>playlist_add</v-icon>{{i18n('Add to queue')}}</button>
+     <button type="button" @click.stop="currentActionsMenu($event)" :aria-label="trans.actions"><v-icon>more_vert</v-icon></button>
+    </div>
+   </div>
+  </section>
+  <template v-else>
   <img v-if="currentImage && isTrackList && showDetailedSubtoolbar && wide<WIDE_COVER" :src="currentImage" class="sub-cover-fade sub-cover-track pointer"></img>
   <img v-else-if="currentImage && showDetailedSubtoolbar && wide<WIDE_COVER" :src="currentImage" class="sub-cover-fade sub-cover-right pointer"></img>
   <v-layout v-if="selection.size>0">
@@ -160,6 +182,7 @@ var lmsBrowse = Vue.component("lms-browse", {
    <v-btn @click.stop="currentActionsMenu($event)" flat icon class="toolbar-button" :title="trans.actions" id="tbar-actions"><v-icon>more_vert</v-icon></v-btn>
    <v-btn flat v-if="showMaiButton && current.stdItem==STD_ITEM_ALBUM" class="context-button" @click="doContext(STD_ITEM_MAI)"><v-icon>album</v-icon>&nbsp;{{i18n('Information')}}</v-btn>
   </v-layout>
+  </template>
  </div>
  </div>
  <v-icon class="browse-progress" v-if="fetchingItem!=undefined" color="primary">more_horiz</v-icon>
@@ -669,6 +692,15 @@ var lmsBrowse = Vue.component("lms-browse", {
         }
     },
     computed: {
+        luceTrackListLayout() {
+            const theme = this.$store.state.theme;
+            const type = this.current && (this.current.stdItem || this.current.altStdItem);
+            const albumWithArt = (type === STD_ITEM_ALBUM || type === STD_ITEM_ONLINE_ALBUM) && !!this.currentImage;
+            const playlist = type === STD_ITEM_PLAYLIST || type === STD_ITEM_REMOTE_PLAYLIST;
+            return /^user:dark\/Luce-Graphite(?:-(?:standard|colored))?$/.test(theme) &&
+                (albumWithArt || playlist) && this.history.length > 0 && this.tall > 0 &&
+                !this.searchActive && this.selection.size === 0 && !queryParams.party && !LMS_KIOSK_MODE;
+        },
         numCurrentActionsInToolbar() {
             if (this.tbarActions.length<3 && this.currentActions.length>0) {
                 let slots = 3 - this.tbarActions.length;
@@ -1616,15 +1648,15 @@ var lmsBrowse = Vue.component("lms-browse", {
             for (let i=0, loop=this.currentActions, len=loop.length; i<len; ++i) {
                 if ( (queryParams.party && HIDE_FOR_PARTY.has(loop[i].action)) ||
                      (LMS_KIOSK_MODE && HIDE_FOR_KIOSK.has(loop[i].action)) ||
-                     (PLAY_SHUFFLE_ACTION==loop[i].action && (!lmsOptions.playShuffle || (this.wide>=WIDE_MIX_BTN && this.showDetailedSubtoolbar))) ||
-                     (INSERT_ACTION==loop[i].action && this.wide>=WIDE_MIX_BTN && this.showDetailedSubtoolbar && !lmsOptions.playShuffle) ||
-                     (this.tbarActions.length<2 && (i<(this.tbarActions.length<2 ? 2 : 1))) ||
+                     (PLAY_SHUFFLE_ACTION==loop[i].action && (!lmsOptions.playShuffle || (!this.luceTrackListLayout && this.wide>=WIDE_MIX_BTN && this.showDetailedSubtoolbar))) ||
+                     (!this.luceTrackListLayout && INSERT_ACTION==loop[i].action && this.wide>=WIDE_MIX_BTN && this.showDetailedSubtoolbar && !lmsOptions.playShuffle) ||
+                     (!this.luceTrackListLayout && this.tbarActions.length<2 && (i<(this.tbarActions.length<2 ? 2 : 1))) ||
                      ((ALBUM_SORTS_ACTION==loop[i].action || TRACK_SORTS_ACTION==loop[i].action) && this.items.length<2) ||
                      ((ALBUM_SORTS_ACTION==loop[i].action || ADD_RANDOM_ALBUM_ACTION==loop[i].action) && this.current && this.current.stdItem==STD_ITEM_WORK) ||
                      (SCROLL_TO_ACTION==loop[i].action &&
-                        (!this.items[0].id.startsWith(FILTER_PREFIX) ||
+                        (!this.items.length || !this.items[0].id.startsWith(FILTER_PREFIX) ||
                          (this.items.length < (this.grid.allowed && this.grid.use ? (this.grid.numColumns*10) : 50) ) ) ) ||
-                     (((loop[i].stdItem==STD_ITEM_MAI && this.showMaiButton) || (loop[i].stdItem==STD_ITEM_MIX && this.wide>=WIDE_MIX_BTN)) && this.showDetailedSubtoolbar) ||
+                     (!this.luceTrackListLayout && ((loop[i].stdItem==STD_ITEM_MAI && this.showMaiButton) || (loop[i].stdItem==STD_ITEM_MIX && this.wide>=WIDE_MIX_BTN)) && this.showDetailedSubtoolbar) ||
                      (loop[i].action==DIVIDER && (0==actions.length || actions[actions.length-1].action==DIVIDER)) ||
                      ((loop[i].albumRating || loop[i].stdItem==STD_ITEM_MAI) && this.current && this.current.stdItem==STD_ITEM_MAI)) {
                     continue;

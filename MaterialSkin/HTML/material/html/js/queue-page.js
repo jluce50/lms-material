@@ -290,6 +290,16 @@ var lmsQueue = Vue.component("lms-queue", {
   template: `
 <div :class="[showQueue ? nowPlayingExpanded || maiShown ? 'pq-unpinned-np'+nowPlayingWide : (!pinQueue ? 'pq-unpinned' : '') : '']" id="queue-view">
 <lms-resizer v-if="!pinQueue && windowWide>0" varname="pq-unpinned-width"></lms-resizer>
+ <section v-if="desktopLayout && pinQueue && showQueue && luceNowPlaying" class="luce-queue-now-playing" hidden>
+  <h2>{{i18n('Now playing')}}</h2>
+  <div class="luce-queue-current">
+   <img v-if="luceNowPlaying.image" :src="luceNowPlaying.image" alt="">
+   <div>
+    <strong>{{luceNowPlaying.title}}</strong>
+    <div v-if="luceNowPlaying.subtitle" v-html="luceNowPlaying.subtitle"></div>
+   </div>
+  </div>
+ </section>
  <div class="subtoolbar noselect" v-bind:class="{'list-details':pinQueue}" v-if="!desktopLayout || showQueue">
   <v-layout v-if="selection.size>0">
    <v-layout row wrap>
@@ -472,6 +482,18 @@ var lmsQueue = Vue.component("lms-queue", {
         }
     },
     computed: {
+        luceNowPlaying() {
+            const theme = this.$store.state.theme;
+            const item = this.items[this.currentIndex];
+            if (!item || !/^user:dark\/Luce-Graphite(?:-(?:standard|colored))?$/.test(theme)) {
+                return undefined;
+            }
+            return {
+                image: item.image,
+                title: item.tooltip || queueMakePlain(item.title),
+                subtitle: item.artistAlbum && item.artistAlbum[0]
+            };
+        },
         darkUi () {
             return this.$store.state.darkUi
         },
